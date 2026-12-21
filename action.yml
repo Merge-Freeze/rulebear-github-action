@@ -51,13 +51,17 @@ runs:
       shell: bash
       run: |
         limit=$(codeguard config review_time_limit_minutes)
-        judge_errors=()
-        if [ "$ALLOW_JUDGE_ERRORS" = true ]; then
-          judge_errors=(--judge-errors-as-warnings)
+        options=()
+        if [ "$DRY_RUN" = true ]; then
+          options+=(--dry-run)
         fi
-        timeout "$((limit + 2))m" codeguard review --base "$BASE" ${{ inputs.dry-run == 'true' && '--dry-run' || '' }} "${judge_errors[@]}"
+        if [ "$ALLOW_JUDGE_ERRORS" = true ]; then
+          options+=(--judge-errors-as-warnings)
+        fi
+        timeout "$((limit + 2))m" codeguard review --base "$BASE" "${options[@]}"
       env:
         BASE: ${{ inputs.base }}
+        DRY_RUN: ${{ inputs.dry-run }}
         ALLOW_JUDGE_ERRORS: ${{ contains(github.event.pull_request.labels.*.name, 'codeguard-allow-judge-errors') }}
         LOGFIRE_TOKEN: ${{ inputs.logfire-token }}
         RULEBEAR_TOKEN: ${{ inputs.token }}
