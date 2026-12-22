@@ -1,0 +1,82 @@
+name: Rulebear
+description: Check a pull request's changed files against your project's rules, and run the rule tests.
+author: Merge Freeze
+branding:
+  icon: check-circle
+  color: blue
+inputs:
+  token:
+    description: Rulebear API key. Store it as a repository secret and pass it here.
+    required: true
+  service-url:
+    description: Address of the Rulebear service. Set as RULEBEAR_SERVICE_URL.
+    # TODO: replace with the production service URL once it is chosen.
+    default: https://PLACEHOLDER-RULEBEAR-SERVICE-URL
+  base:
+    description: Ref the changes are compared against. The checkout needs its history (fetch-depth 0).
+    default: origin/${{ github.base_ref }}
+  logfire-token:
+    description: Logfire write token. When set, each run sends a trace with each judge call's tokens, cost and duration.
+    required: false
+  eval:
+    description: Also run the judge rule evals, which call each judge rule's judge for each of its cases.
+    default: 'false'
+  dry-run:
+    description: Run the pattern rules and list the judge calls the review would make, without calling a model. Fails only on pattern rule errors.
+    default: 'false'
+  enable-cache:
+    description: Passed to setup-uv. 'false' keeps the job from saving uv's cache.
+    default: auto
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@v10.2.0
+      with:
+        enable-cache: ${{ inputs.enable-cache }}
+    - name: Install the CLI
+      shell: bash
+      # TODO: replace with the released CLI package and pin its version. How the Action
+      # installs the CLI is not decided.
+      run: uv tool install "$CLI_PACKAGE"
+      env:
+        CLI_PACKAGE: PLACEHOLDER-CLI-PACKAGE
+    - name: Restore the CLI cache
+      uses: actions/cache@v5
+      with:
+        path: ~/.cache/codeguard
+        key: rulebear-cli-${{ runner.os }}-${{ github.run_id }}
+        restore-keys: rulebear-cli-${{ runner.os }}-
+    - name: Check changed files
+      id: review
+      shell: bash
+      run: |
+        limit=$(codeguard config review_time_limit_minutes)
+        options=()
+        if [ "$DRY_RUN" = true ]; then
+          options+=(--dry-run)
+        fi
+        if [ "$ALLOW_JUDGE_ERRORS" = true ]; then
+          options+=(--judge-errors-as-warnings)
+        fi
+        timeout "$((limit + 2))m" codeguard review --base "$BASE" "${options[@]}"
+      env:
+        BASE: ${{ inputs.base }}
+        DRY_RUN: ${{ inputs.dry-run }}
+        ALLOW_JUDGE_ERRORS: ${{ contains(github.event.pull_request.labels.*.name, 'codeguard-allow-judge-errors') }}
+        LOGFIRE_TOKEN: ${{ inputs.logfire-token }}
+        RULEBEAR_TOKEN: ${{ inputs.token }}
+        RULEBEAR_SERVICE_URL: ${{ inputs.service-url }}
+    - name: Test rules
+      shell: bash
+      run: codeguard test
+      env:
+        RULEBEAR_TOKEN: ${{ inputs.token }}
+        RULEBEAR_SERVICE_URL: ${{ inputs.service-url }}
+    - name: Evaluate judge rules
+      if: inputs.eval == 'true'
+      shell: bash
+      run: codeguard eval
+      env:
+        LOGFIRE_TOKEN: ${{ inputs.logfire-token }}
+        RULEBEAR_TOKEN: ${{ inputs.token }}
+        RULEBEAR_SERVICE_URL: ${{ inputs.service-url }}
